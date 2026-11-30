@@ -2,23 +2,23 @@
 
 How the LibreChat demo is branded for the agency it runs for (today: the FDA), and how to change it. Everything lives in `branding/`. LibreChat still runs from its official, unmodified image (AGENTS.md §3).
 
-Checked against LibreChat **v0.8.8**, the version pinned in `docker-compose.yml`. Recheck it when you upgrade (see [Upgrading LibreChat](#upgrading-librechat)).
+Checked against LibreChat **v0.8.9**, the version pinned in `docker-compose.yml`. Recheck it when you upgrade (see [Upgrading LibreChat](#upgrading-librechat)).
 
 ## What is customized
 
 | What | Where it shows | File |
 |---|---|---|
-| Chat area: white, with dark text | Chat and new-chat pages (messages, tables, the message box, the bar above) | `branding/theme.css` (the `main:has(#prompt-textarea)` rules) |
-| Code boxes: light blue, with dark code text | Code in answers (for example the SQL the agent ran) | `branding/theme.css` (`--surface-code`, `--syntax-*`) |
-| Primary buttons, links and focus rings | Login button, send button, links in answers | `branding/theme.css` (dominant color) |
-| Sidebar, menus, dialogs, login page | Everywhere outside the chat area | `branding/theme.css` (secondary color) |
-| Borders | Everywhere | `branding/theme.css` (accent color) |
+| Sidebar, menus, dialogs, login page: navy, with white text | Everywhere outside the chat area | `APP_COLORS` in `agent/librechat_config.py` (written to `interface.theme`) |
+| Primary buttons and borders | Login button, send button, borders | `APP_COLORS` (dominant and accent colors) |
+| Chat area: white, with dark text | Chat and new-chat pages (messages, tables, the message box, the bar above) | `CHAT_COLORS` in `agent/librechat_config.py`, copied into `branding/theme.css` |
+| Code boxes: light blue, with dark code text | Code in answers (for example the SQL the agent ran) | `CHAT_COLORS` (`rgb-surface-code`, `rgb-syntax-*`) |
+| Links and focus rings in answers | Links in answers, the focused message box | `CHAT_COLORS` (dominant color) |
 | Login-page logo | Top of the login page | `branding/logo.svg` (white version of the logo, for the navy background) |
 | Agent icon | Model menu, new-chat screen, next to each answer | `branding/icon.svg` (the logo on a white circle) |
 | Application title | Browser tab, login page | `APP_TITLE` in `docker-compose.yml` |
 | Welcome text | New-chat screen | `customWelcome` in `agent/librechat_config.py` |
 
-The FDA palette in `theme.css`:
+The FDA palette (the comment above `APP_COLORS` repeats it):
 
 | Role | Share | Color | Used for |
 |---|---|---|---|
@@ -32,7 +32,11 @@ Text is white on the navy areas and near-black (`#212529`) in the chat area. Eve
 
 ## How it works
 
-LibreChat v0.8.8 has no setting for a logo or colors. (`interface.theme` arrives in v0.8.9.) Instead:
+**Colors.** LibreChat v0.8.9 has a supported color theme, `interface.theme` in `librechat.yaml`. `agent/librechat_config.py` writes it from `APP_COLORS`, the same palette for light and dark mode. LibreChat validates it at startup, serves it in `/api/config`, and applies it as inline CSS variables on the page's `<html>` element.
+
+A theme has one value per color for the whole app, but our app has two looks: navy with white text, and a white chat area with dark text. So the theme carries the navy look, and `branding/theme.css` repaints the chat area. LibreChat writes **every** theme color on `<html>` (the ones we name, ones it derives from ours, and its stock palette for the rest), so the chat-area block must set every color that differs there, not only the obvious ones. That is `CHAT_COLORS`, 70 colors, all named explicitly so that light and dark mode look the same. `tests/test_librechat.py` checks that `theme.css` matches it.
+
+**Logo, icon and the chat-area stylesheet.** LibreChat has no setting for a logo, so:
 
 1. `docker-compose.yml` mounts `./branding` read-only into the `librechat` container at `/opt/glassbox/branding`. It also replaces the container's command with `sh /opt/glassbox/branding/apply.sh`.
 2. On every start, `branding/apply.sh`:
@@ -40,30 +44,37 @@ LibreChat v0.8.8 has no setting for a logo or colors. (`interface.theme` arrives
    - copies `icon.svg` to `assets/glassbox-icon.svg` and `theme.css` to `assets/glassbox-theme.css`;
    - adds `<link rel="stylesheet" href="assets/glassbox-theme.css?v=<hash>">` to `index.html`, just before `</head>`;
    - runs the image's normal command, `npm run backend`.
-3. LibreChat reads `index.html` once, at startup, and serves every page from that copy. The theme stylesheet loads after LibreChat's own stylesheet, so its values win.
+3. LibreChat reads `index.html` once, at startup, and serves every page from that copy. The stylesheet's rules are on the chat area's `<main>`, an element inside `<html>`, so they win over the theme's values there.
 4. The Glass Box FDA model spec's `iconURL` (`SPEC_ICON_URL` in `agent/librechat_config.py`) points at `/assets/glassbox-icon.svg`.
 
 Details that matter:
 - The copies go into the container's own writable layer, never into the image. `apply.sh` always edits a pristine backup (`index.html.orig`), so restarts don't stack up links.
 - The `?v=<hash>` changes whenever `theme.css` changes, so browsers fetch the new stylesheet instead of keeping a cached one.
-- `start.sh` restarts LibreChat when anything in `branding/` changes, just as it does when `librechat.yaml` changes.
+- `start.sh` restarts a running LibreChat when it rewrites `librechat.yaml` with different content. After changing only `branding/`, run `docker compose restart librechat`.
 
 ## Making changes
 
 ### Change a color
 
-1. Edit `branding/theme.css`. Values are RGB triplets with spaces and no commas, the format LibreChat uses: `#007cba` is `0 124 186`. One way to convert: `printf '%d %d %d\n' 0x00 0x7c 0xba`.
-2. Apply it: run `./start.sh`, which notices the change and restarts LibreChat, or run `docker compose restart librechat`.
-3. Reload the page. There is no need to clear the browser cache for the stylesheet.
+Colors are `"R G B"` strings with spaces and no commas: `#007cba` is `"0 124 186"`. One way to convert: `printf '%d %d %d\n' 0x00 0x7c 0xba`. LibreChat rejects hex, and one bad value makes it drop the whole theme (the tests catch this).
+
+- **Outside the chat area** (sidebar, menus, dialogs, login page, buttons): edit `APP_COLORS` in `agent/librechat_config.py`, then run `./start.sh`. It rewrites `librechat.yaml` and restarts LibreChat.
+- **Inside the chat area:** edit `CHAT_COLORS`, then paste the output of this into the block in `branding/theme.css`, and run `docker compose restart librechat`:
+
+  ```bash
+  docker compose run --rm --no-deps jupyter python -c \
+    "from agent.librechat_config import chat_area_css; print(chat_area_css())"
+  ```
+
+  If you add a color to `APP_COLORS`, check whether the chat area needs a different value for it, and add it to `CHAT_COLORS` too.
+
+Reload the page afterwards. There is no need to clear the browser cache for the stylesheet.
 
 Keep text readable: aim for a contrast ratio of at least 4.5:1 between text and its background (WCAG AA). Check with any WCAG contrast checker.
 - White on `#007cba` (the buttons) is about 4.6:1, so don't make the dominant color any lighter.
-- The code-box color is a mid-tone, which is the hardest background for colored text. If you change `--surface-code`, recheck the `--syntax-*` colors next to it; they were darkened just enough to pass on `#9196b3`.
+- The code-box color is a mid-tone, which is the hardest background for colored text. If you change `rgb-surface-code`, recheck the `rgb-syntax-*` colors next to it; they were darkened just enough to pass on `#9196b3`.
 
-**The chat area is a separate block.** The rules that start with `html:not(.high-contrast) main:has(#prompt-textarea)` apply only inside the chat page's main area, the one that contains the message box. They switch it to a white page with dark text. They don't affect the sidebar, menus, dialogs or the login page, which also uses a `<main>` but has no message box. Inside that block:
-- answers (`.markdown`) use LibreChat's typography variables (`--tw-prose-*`); in dark mode LibreChat switches them to light text (`dark:prose-invert`), which the theme turns back;
-- code boxes (`.markdown pre`) get every surface variable set to `--surface-code`, and code colors come from `--syntax-*`;
-- table headers and inline code use fixed grays in LibreChat, so the theme sets their colors directly.
+**The chat area is a separate block.** The block in `theme.css`, `html:not(.high-contrast) main:has(#prompt-textarea)`, applies only inside the chat page's main area, the one that contains the message box. It doesn't affect the sidebar, menus, dialogs or the login page, which also uses a `<main>` but has no message box. Menus and dialogs opened from the chat are drawn outside that `<main>`, so they stay navy.
 
 ### Change the logo or agent icon
 
@@ -78,38 +89,22 @@ SVG is preferred. A PNG works too: keep the file names `logo.svg` and `icon.svg`
 
 ### Change other parts of the interface
 
-Every color in LibreChat's interface comes from a named CSS variable. To restyle something not covered yet:
+Every color in LibreChat's interface comes from a theme token, and each token `rgb-<name>` becomes the CSS variable `--<name>`. To restyle something not covered yet:
 
-1. In the browser, right-click the element and choose **Inspect**. Its classes name the variables it uses. For example, `bg-surface-chat` uses `--surface-chat`, and `text-text-secondary` uses `--text-secondary`.
-2. Add that variable to the `html:not(.high-contrast), html.dark:not(.high-contrast)` block in `theme.css`.
+1. In the browser, right-click the element and choose **Inspect**. Its classes name the variables it uses. For example, `bg-surface-composer` uses `--surface-composer` (token `rgb-surface-composer`), and `text-text-secondary` uses `--text-secondary`.
+2. Add the token to `APP_COLORS`, `CHAT_COLORS` or both, as above.
 
-To list every variable LibreChat defines:
+v0.8.9 has about 170 tokens, with a role for most surfaces: for example `rgb-surface-sidebar`, `rgb-surface-composer` (the message box), `rgb-surface-user-message`, `rgb-table-header-fill`, `rgb-surface-code-inline` and `rgb-button-primary`. To list them, and the appearance settings (corner radii, fonts, shadows) a theme can also set:
 
 ```bash
-docker compose exec librechat sh -c \
-  'grep -oE "html\{[^}]*--presentation:[^}]*\}" /app/client/dist/assets/index.*.css | tr ";" "\n"'
+docker compose exec librechat grep -o "'rgb-[a-z0-9-]*'" /app/packages/data-provider/src/theme.ts
 ```
 
-Variables already set in `theme.css` (light-mode defaults in brackets):
-
-| Variable | Paints |
-|---|---|
-| `--presentation` | The chat area (white) |
-| `--header-primary`, `--header-hover` | The bar above the chat |
-| `--surface-primary`, `--surface-primary-alt` | Sidebar, login page, popovers |
-| `--surface-chat` | The message box |
-| `--surface-code`, `--syntax-text`, `--syntax-keyword`, `--syntax-string`, ... | Code boxes and the colors of code in them (gray-blue, dark text) |
-| `--surface-secondary`, `--surface-tertiary`, `--surface-dialog` | Cards, conversation starters, dialogs |
-| `--surface-hover`, `--surface-active` | Hover and selected states |
-| `--surface-submit` | Primary buttons (green) |
-| `--text-primary`, `--text-secondary`, `--text-tertiary` | Text |
-| `--border-light`, `--border-medium`, `--ring-primary` | Borders and focus rings |
-
-One exception: LibreChat fills the login and sign-up fields with a fixed white (or near-black) color rather than a variable. The `.webkit-dark-styles` rule at the end of `theme.css` overrides it.
+LibreChat's theme documentation describes the format. To see what LibreChat makes of a palette, including the colors it derives, run its own resolver in the image: `resolveTheme` and `describeResolvedTheme` from `librechat-data-provider`.
 
 ### Rebrand for a different agency
 
-Replace the two SVGs and the color values in `theme.css`. Then update `APP_TITLE` in `docker-compose.yml`, plus the spec label, description and welcome text in `agent/librechat_config.py` if they name the agency. Restart, and check the screens below.
+Replace the two SVGs, the colors in `APP_COLORS` and `CHAT_COLORS` (and paste the new chat block into `theme.css`). Then update `APP_TITLE` in `docker-compose.yml`, plus the spec label, description and welcome text in `agent/librechat_config.py` if they name the agency. Restart, and check the screens below.
 
 ## Checking a change
 
@@ -123,7 +118,10 @@ Then select high contrast and confirm it still looks like stock LibreChat (pure 
 
 The automated checks are in `tests/test_librechat.py`:
 - `test_branding_files_are_where_apply_sh_copies_them` (offline) checks that every branding file exists, that `apply.sh` copies it where the configuration expects it, and that the spec uses the icon.
-- `test_live_branding_is_the_branding_files` (needs the stack) checks that LibreChat links the theme and serves exactly the current files in `branding/`. If it fails, restart LibreChat.
+- `test_theme_colors_are_valid_tokens` and `test_theme_is_the_app_palette_in_both_modes` (offline) check every color is a well-formed `rgb-` token with an `"R G B"` value, and that light and dark mode use the same palette.
+- `test_theme_css_paints_the_chat_area_with_chat_colors` (offline) checks that the block in `theme.css` is exactly `CHAT_COLORS`.
+- `test_live_branding_is_the_branding_files` (needs the stack) checks that LibreChat links the stylesheet and serves exactly the current files in `branding/`. If it fails, restart LibreChat.
+- `test_live_theme_is_served` (needs the stack) checks that LibreChat accepted the whole theme: it serves it in `/api/config` unchanged.
 
 ```bash
 docker compose exec jupyter pytest tests/test_librechat.py
@@ -131,11 +129,10 @@ docker compose exec jupyter pytest tests/test_librechat.py
 
 ## Upgrading LibreChat
 
-The theme depends on LibreChat internals that can change between versions: variable names, the `assets/logo.svg` path, the `</head>` tag in `index.html`, the `.webkit-dark-styles` and `dark:prose-invert` classes, the `#prompt-textarea` id, and the `.markdown pre` / `th` markup of answers. After changing the image tag:
+`interface.theme` is a supported, validated setting. What still depends on LibreChat internals: the `assets/logo.svg` path, the `</head>` tag in `index.html`, the `#prompt-textarea` id, and which tokens differ inside the chat area. After changing the image tag:
 
-1. Run `./start.sh`, then `pytest tests/test_librechat.py`.
-2. Go through [Checking a change](#checking-a-change).
-3. Compare the variable list (command above) with the one in `theme.css`, and look for new or renamed `--surface-*` and `--text-*` names.
+1. Update `CONFIG_VERSION` in `agent/librechat_config.py` to the version the new image ships with: `docker compose exec librechat grep -n "CONFIG_VERSION = " /app/packages/data-provider/src/config.ts`.
+2. Run `./start.sh`, then `pytest tests/test_librechat.py`. Check the LibreChat log (`docker compose logs librechat`) for `Ignoring interface.theme` (the whole theme was dropped) and `names tokens this version ignores` (some tokens were dropped).
+3. Go through [Checking a change](#checking-a-change). New tokens appear between versions; a part of the chat area that turns navy usually means one to add to `CHAT_COLORS`.
 4. Check that the image's command is still `npm run backend`: `docker image inspect <image> --format '{{json .Config.Cmd}}'`. `apply.sh` ends by running it.
-
-**Moving to v0.8.9 or later:** `interface.theme` in `librechat.yaml` takes the same variable names and the same RGB-triplet values. Once on that version, the colors can move into `build_config()` in `agent/librechat_config.py` and `theme.css` can be dropped. The logo still needs `apply.sh` until LibreChat adds a logo setting.
+5. A new version may migrate LibreChat's MongoDB data on first start, so going back to the old image can need a fresh `mongodata` volume (see `docs/librechat-0.8.9-upgrade-plan.md`, rollback).

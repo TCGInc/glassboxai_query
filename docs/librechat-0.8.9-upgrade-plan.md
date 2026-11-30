@@ -1,6 +1,6 @@
 # Plan: Upgrade LibreChat from v0.8.8 to v0.8.9
 
-**Status:** Planned, on branch `librechat-0.8.9`. Not yet implemented.
+**Status:** Implemented on branch `librechat-0.8.9` (November 30, 2026). The body below is the plan as written; see [Decisions](#decisions) and [Changes during implementation](#changes-during-implementation) at the end.
 **Why:** v0.8.9 (released 2026-11-17, image `registry.librechat.ai/librechat-ai/librechat:v0.8.9`) adds `interface.theme`, a supported, validated deployment-wide theme. Our colors can move out of a custom stylesheet that depends on LibreChat internals, and into the generated `librechat.yaml`.
 **Background:** [developer.md](../developer.md) (how the branding works today), [librechat-feasibility.md](librechat-feasibility.md).
 
@@ -123,3 +123,28 @@ The LibreChat theme documentation page still says the feature is "pending releas
 - **A light interface with a navy sidebar** (option 2): white menus, dialogs and login page with dark text, and a tiny CSS rule for the sidebar text. It needs less CSS long term, but it is a visible redesign; do it separately if wanted.
 - The bundled `clickhouse` theme, provider `brands` colors, and appearance settings (radii, fonts, shadows). Possible later; none is needed to keep today's look.
 - Branded favicons and moving or reordering widgets (CSS can only hide or reorder within a container; see developer.md).
+
+---
+
+## Decisions
+
+Made by the project lead on November 30, 2026:
+1. **Look:** keep today's FDA look (option 1).
+2. **Rollback:** the rollback below, which deletes the demo's LibreChat users and chats (`mongodata` only), is acceptable.
+3. **New defaults:** `landingFooter: true` (the footer at the bottom of the page) and `messageAuthor: always` (the avatar and name above every answer), both set explicitly.
+
+## Changes during implementation
+
+- **The theme sets every token, not only ours.** LibreChat resolves a theme in full (our values, colors it derives from them, and its stock palette for the rest) and writes all of about 170 colors as inline values on `<html>`. A chat-area block that overrides only the obvious tokens would leave, for example, the message box, cards and table headers navy. So the block in `branding/theme.css` sets 70 colors: every one that LibreChat's own resolver (`resolveTheme` in the image) shows to differ between the navy app and the white chat area. They are named explicitly as `CHAT_COLORS` in `agent/librechat_config.py`, which also keeps light and dark mode identical. A test checks that `theme.css` matches `CHAT_COLORS`.
+- **The theme names a few stock defaults** that would otherwise change today's look: `rgb-button-primary` (black in v0.8.9), `rgb-select-fill` (white), and `rgb-surface-menu` (the dominant blue), plus `rgb-surface-sidebar`, `rgb-surface-popover`, `rgb-field-fill` and `rgb-field-text`.
+- **All the hand-written rules are gone:** the `.webkit-dark-styles` login-field rule, the dark-mode `prose-invert` rule, and the `.markdown pre`, `th` and inline-`code` rules. Their tokens cover them; the screens below were checked without them.
+- **The live test** compares the theme LibreChat serves in `/api/config` (`interface.theme`, available before login) with the generated one, so a dropped theme or a dropped token fails it.
+
+### Verification done
+
+- `pytest -m "not agent"`: 174 passed, including the live LibreChat tests.
+- The LibreChat log shows no theme warnings; the MCP server (3 tools) and both skills load.
+- Screenshots of v0.8.8 and v0.8.9 compared in light and dark mode: the login page, the new-chat screen, the model and account menus, Settings, an answer with a table and a code block, and the `ask_user_question` form. High-contrast light and dark are stock LibreChat. The visible differences are LibreChat's own restyling: borderless conversation starters, a `+` attach button with a **Skills** chip, a centered first table-header cell, and new Settings rows (UI scale, "Show Lia").
+- Parity sample, `EVAL_RUNTIME=librechat EVAL_RUNS=1 EVAL_QUESTIONS=q008,q029,q014,q017`: 4 of 4 correct (medium, ambiguous, unanswerable).
+- Existing chats survived the MongoDB migration. The log suggests `npm run migrate:search-tokens` for people search, which the demo doesn't use.
+- Not yet done: AWS (`./deploy/aws.sh up`, then `./deploy/aws.sh test`).
