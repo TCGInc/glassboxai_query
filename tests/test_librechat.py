@@ -31,7 +31,8 @@ def test_mcp_server_exposes_exactly_the_agent_tools():
         )
 
 
-def test_mcp_server_delegates_to_agent_tools():
+def test_mcp_server_delegates_to_agent_tools(monkeypatch):
+    monkeypatch.delenv("EXPORT_DIR", raising=False)  # each saved CSV gets a new name
     server = mcp_server.build_server()
 
     def call(name, **arguments):
@@ -80,7 +81,12 @@ def test_only_our_tools_skills_and_clarifying_questions_are_enabled():
     ]
     server = cfg["mcpServers"][mcp_server.SERVER_NAME]
     assert server["type"] == "stdio" and server["args"][-1] == config.MCP_SERVER_SCRIPT
-    assert server["env"] == {"FDA_DATABASE_URL": "${FDA_DATABASE_URL}"}
+    assert server["env"] == {
+        "FDA_DATABASE_URL": "${FDA_DATABASE_URL}",
+        "EXPORT_DIR": "${EXPORT_DIR}",
+        "EXPORT_URL_BASE": "${EXPORT_URL_BASE}",
+        "EXPORT_MAX_ROWS": "${EXPORT_MAX_ROWS}",
+    }
 
 
 def test_rendered_yaml_round_trips():

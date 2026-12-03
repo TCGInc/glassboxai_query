@@ -16,6 +16,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
+# Full query results saved as CSV by run_query
+exports/
+
 # Eval reports (contain full agent transcripts)
 tests/reports/
 

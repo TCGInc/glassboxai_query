@@ -30,3 +30,12 @@ def pytest_terminal_summary(terminalreporter) -> None:
 @pytest.fixture(autouse=True)
 def fresh_plan() -> None:
     reset_plan()
+
+
+@pytest.fixture(autouse=True)
+def csv_exports_in_tmp(tmp_path, monkeypatch) -> None:
+    """run_query still saves CSVs, as in the product, but into the test's own directory."""
+    import os
+
+    if os.environ.get("EXPORT_DIR"):
+        monkeypatch.setenv("EXPORT_DIR", str(tmp_path / "exports"))

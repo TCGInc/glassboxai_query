@@ -1,11 +1,22 @@
 """Tier 1: deterministic tool and database-role tests. Need the postgres container."""
 
+import csv
 import os
+import time
 
 import psycopg
 import pytest
 
+from agent import tools
 from agent.tools import MAX_CELL_CHARS, MAX_ROWS, complete_step, create_plan, run_query
+
+
+@pytest.fixture(autouse=True)
+def no_csv_export(monkeypatch):
+    """The exact-format tests expect only the table; the CSV tests turn saving back on."""
+    for name in ("EXPORT_DIR", "EXPORT_URL_BASE", "EXPORT_MAX_ROWS"):
+        monkeypatch.delenv(name, raising=False)
+
 
 # --- run_query -------------------------------------------------------------
 
@@ -86,6 +97,85 @@ def test_regex_is_not_the_guardrail_the_database_role_is():
     assert result.startswith("Error:")
     assert "read-only" in result or "permission denied" in result
     assert "| 37891 |" in run_query("SELECT COUNT(*) FROM recall_events")
+
+
+# --- run_query: full result saved as CSV -------------------------------------
+
+
+@pytest.fixture
+def export_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("EXPORT_DIR", str(tmp_path))
+    return tmp_path
+
+
+def _saved(export_dir):
+    (path,) = export_dir.glob("fda-result-*.csv")
+    with open(path, newline="", encoding="utf-8-sig") as file:
+        return list(csv.reader(file))
+
+
+def test_run_query_saves_the_full_result_beyond_the_row_cap(export_dir):
+    result = run_query(f"SELECT n FROM generate_series(1, {MAX_ROWS + 25}) AS n")
+    lines = result.splitlines()
+    assert f"({MAX_ROWS} rows)" in lines  # the table the model sees is unchanged
+    assert lines[-1].startswith(f"Full result as CSV ({MAX_ROWS + 25} rows): ")
+    assert lines[-1].endswith(".csv") and str(export_dir) in lines[-1]
+    rows = _saved(export_dir)
+    assert rows[0] == ["n"]
+    assert [int(row[0]) for row in rows[1:]] == list(range(1, MAX_ROWS + 26))
+
+
+def test_csv_keeps_text_whole_and_writes_null_as_empty(export_dir):
+    long_text = "x" * (MAX_CELL_CHARS * 3)
+    run_query(
+        f"SELECT 'a, \"b\"|c' AS text, NULL AS missing, '{long_text}' AS long_text"
+    )
+    assert _saved(export_dir) == [
+        ["text", "missing", "long_text"],
+        ['a, "b"|c', "", long_text],
+    ]
+
+
+def test_csv_link_uses_the_url_base_and_counts_one_row(export_dir, monkeypatch):
+    monkeypatch.setenv("EXPORT_URL_BASE", "http://localhost:3080/exports/")
+    line = run_query("SELECT 1 AS one").splitlines()[-1]
+    (path,) = export_dir.glob("*.csv")
+    assert (
+        line == f"Full result as CSV (1 row): http://localhost:3080/exports/{path.name}"
+    )
+
+
+def test_csv_respects_the_export_row_cap(export_dir, monkeypatch):
+    monkeypatch.setenv("EXPORT_MAX_ROWS", "60")
+    line = run_query("SELECT n FROM generate_series(1, 100) AS n").splitlines()[-1]
+    assert line.startswith("Full result as CSV (first 60 rows; more exist): ")
+    assert len(_saved(export_dir)) == 61  # header + 60
+
+
+def test_errors_save_nothing(export_dir):
+    assert run_query("SELECT no_such_column FROM inspections").startswith("Error:")
+    assert list(export_dir.iterdir()) == []
+
+
+def test_old_csvs_are_pruned(export_dir):
+    old = export_dir / "fda-result-old.csv"
+    old.write_text("n\n")
+    stale = time.time() - tools.EXPORT_KEEP_SECONDS - 60
+    os.utime(old, (stale, stale))
+    other = export_dir / "notes.txt"  # not ours: left alone
+    other.write_text("keep")
+    run_query("SELECT 1 AS one")
+    assert not old.exists() and other.exists()
+    assert len(list(export_dir.glob("fda-result-*.csv"))) == 1
+
+
+def test_a_failed_save_still_returns_the_table(tmp_path, monkeypatch):
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    monkeypatch.setenv("EXPORT_DIR", str(blocker / "exports"))  # parent is a file
+    lines = run_query("SELECT 1 AS one").splitlines()
+    assert lines[:4] == ["| one |", "|---|", "| 1 |", "(1 row)"]
+    assert lines[-1].startswith("CSV export unavailable: ")
 
 
 # --- agent_ro role ----------------------------------------------------------

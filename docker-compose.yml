@@ -50,6 +50,9 @@ services:
       # Agent connects ONLY as the read-only role
       FDA_DATABASE_URL: postgresql://${AGENT_RO_USER:-agent_ro}:${AGENT_RO_PASSWORD}@postgres:5432/${POSTGRES_DB:-fda}
       LLM_MODEL_ID: ${LLM_MODEL_ID:-gpt-6-luna}
+      # run_query also saves each full result as CSV here (./exports on the host), for 24 hours
+      EXPORT_DIR: /workspace/exports
+      EXPORT_MAX_ROWS: ${EXPORT_MAX_ROWS:-100000}
       # Unset = none (visible reasoning); set empty to use the provider default
       LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT-none}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -69,6 +72,7 @@ services:
       - ./notebooks:/workspace/notebooks
       - ./librechat:/workspace/librechat  # agent/librechat_config.py writes librechat.yaml here
       - ./branding:/workspace/branding:ro # tests/test_librechat.py checks LibreChat serves these
+      - ./exports:/workspace/exports      # CSVs of full query results (gitignored)
     working_dir: /workspace
     command: >
       jupyter lab --ip=0.0.0.0 --port=8888 --no-browser
@@ -134,6 +138,12 @@ services:
       # Read by the tool server (agent/mcp_server.py), which LibreChat starts; same read-only
       # role as Strands. Only this URL reaches the container, never the admin credentials.
       FDA_DATABASE_URL: postgresql://${AGENT_RO_USER:-agent_ro}:${AGENT_RO_PASSWORD}@postgres:5432/${POSTGRES_DB:-fda}
+      # run_query saves each full result as CSV in LibreChat's static files, so the link it
+      # returns downloads through LibreChat itself (no extra port). The links need no login:
+      # the names are random and the data is public. Kept 24 hours; lost when recreated.
+      EXPORT_DIR: /app/client/dist/exports
+      EXPORT_URL_BASE: ${LIBRECHAT_PUBLIC_URL:-http://localhost:3080}/exports
+      EXPORT_MAX_ROWS: ${EXPORT_MAX_ROWS:-100000}
       # uv installs the tool server's two dependencies here once, not on every restart
       UV_CACHE_DIR: /app/data/uv-cache
     volumes:
