@@ -40,7 +40,7 @@ This demo follows an analysis-assistant pattern TCG built for a federal financia
 | **System prompt** | Professional, context-rich. Instructs the model to say plainly when a question is ambiguous or the data can't answer it, and to **ask the user for clarification rather than guess**. |
 | **Skill 1: database** | Informational doc: what the dataset is, tables, keys, joins, coverage limits, known data-quality gotchas. |
 | **Skill 2: terminology** | Informational doc: analyst/regulatory vocabulary mapped to columns and coded values. |
-| **Tool 1: `run_query(sql: str)`** | Executes a single `SELECT` (or `WITH ... SELECT`) and returns at most 50 rows as a text table, so results don't flood the context. A simple regex rejects anything else; it is a convenience and a visible limit, not the security control (the database role is). The model uses it for schema discovery too (`information_schema`). |
+| **Tool 1: `run_query(sql: str)`** | Executes a single `SELECT` (or `WITH ... SELECT`) and returns at most 50 rows as a text table, so results don't flood the context. A simple regex rejects anything else; it is a convenience and a visible limit, not the security control (the database role is). The model uses it for schema discovery too (`information_schema`). When `EXPORT_DIR` is set, it also saves the full result (up to `EXPORT_MAX_ROWS`, default 100,000) as a CSV and adds a link line after the table; the docstring tells the model to pass that link on only when the user asks to download the data. |
 | **Tool 2: `create_plan(steps: str)`** | The model records a multi-step plan, one step per line. The plan lives in a module-level variable, so a new plan replaces the old one. Returns the plan rendered with numbered lines, a status, and notes. |
 | **Tool 3: `complete_step(step: int, note: str = "")`** | Marks a step done, with an optional note, and returns the re-rendered plan. |
 
@@ -50,7 +50,7 @@ Both runtimes load skills the same way, on demand, with their native loaders. St
 
 In LibreChat the agent is configuration, not a stored object: one model spec in `librechat/librechat.yaml` carries the system prompt, model and reasoning effort, and turns on our MCP server (`agent/mcp_server.py`, which wraps `agent/tools.py`) and the skills. It also turns on one LibreChat built-in tool, `ask_user_question` (approved by the project lead), which shows a clarifying question as a small form with clickable options and pauses until the user answers. The system prompt asks the model to use such a tool when it has one; Strands has none, so it asks in plain text. LibreChat's other tools (web search, code execution, file search, memory) stay off. `agent/librechat_config.py` writes that file; `tests/test_librechat.py` checks that it and the tool server match `agent/`.
 
-Design principle: keep the tools simple and assume the model is capable. Planned but not built: saving large query results to disk and processing them outside the context.
+Design principle: keep the tools simple and assume the model is capable. Built: `run_query` saves each full result to disk as a CSV for download (LibreChat serves it at `/exports/`; in Jupyter it lands in `exports/`, and files older than 24 hours are deleted). Planned but not built: processing large saved results outside the context.
 
 ### Hard constraints
 - **Keep it simple: three tools we write, two skills, one system prompt.** Do not add tools (including a runtime's built-in tools), skills, retrieval/RAG, or helper agents without explicit approval from the project lead. Simplicity is the point of the demo. Approved so far: LibreChat's built-in `ask_user_question`, for clarifying questions in the chat UI.
@@ -84,6 +84,7 @@ Four containers via Docker Compose, targeting local Linux or WSL2. Keep the chat
   Postgres and MongoDB are never public, there is no SSH (administration is through SSM), and secrets live in SSM Parameter Store.
 - Secrets live in `.env` (gitignored). Never commit keys. `librechat/librechat.yaml` is generated and gitignored.
 - Public data only. No customer data, ever.
+- CSV download links (`/exports/<name>.csv`) are served by LibreChat as static files, **without a login**. The names carry a random suffix and files are deleted after 24 hours. That is acceptable only because the data is public.
 - **Known limitation:** system prompts and skills are susceptible to prompt injection and social engineering. Don't overclaim.
 
 ---
@@ -109,7 +110,7 @@ Four containers via Docker Compose, targeting local Linux or WSL2. Keep the chat
 Tests are `.py` files under `tests/` (not notebooks). The notebook is a demo surface that imports the same code.
 
 ### Tier 1: deterministic (`pytest -m "not agent"`), fast and free
-- `run_query` rejects non-`SELECT` statements and respects the row cap.
+- `run_query` rejects non-`SELECT` statements and respects the row cap, and the CSV it saves holds the full result (up to its own cap).
 - The `agent_ro` role cannot write, and the timeout fires.
 - The plan tools behave correctly (ordering, completion, edge cases).
 - Every gold SQL in `questions.yaml` runs as `agent_ro` within the timeout and returns the declared shape (column count, plausible row count, non-empty unless `shape` says otherwise). Gold answers are not hard-coded: the harness computes them from `gold_sql`, so tests hold up when the underlying data is refreshed. Hand-verify each gold query once when authoring it, and say how in `notes`.

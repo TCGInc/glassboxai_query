@@ -118,9 +118,18 @@ def build_config(model_id: str, gemini_key: bool = False) -> dict:
                 "type": "stdio",
                 "command": "uv",
                 "args": ["run", "--quiet", "--script", MCP_SERVER_SCRIPT],
-                # Same read-only role as Strands. LibreChat substitutes the value from its own
-                # environment when it starts the server.
-                "env": {"FDA_DATABASE_URL": "${FDA_DATABASE_URL}"},
+                # Same read-only role as Strands, and where run_query saves full results as
+                # CSV (served by LibreChat at /exports). LibreChat passes the server only these
+                # variables, substituting the values from its own environment.
+                "env": {
+                    name: f"${{{name}}}"
+                    for name in (
+                        "FDA_DATABASE_URL",
+                        "EXPORT_DIR",
+                        "EXPORT_URL_BASE",
+                        "EXPORT_MAX_ROWS",
+                    )
+                },
                 # Reached through the Glass Box FDA spec, not offered as a chat toggle.
                 "chatMenu": False,
                 "timeout": 120000,

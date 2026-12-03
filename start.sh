@@ -36,6 +36,8 @@ if (( needs_convert )); then
 fi
 
 export HOST_UID="$(id -u)" HOST_GID="$(id -g)"
+# Where Jupyter's run_query saves CSVs. Created here so it belongs to you, not to root.
+mkdir -p exports
 
 # LibreChat reads its configuration and branding at startup, so write the configuration from
 # agent/ first, and restart a running LibreChat if either changed.

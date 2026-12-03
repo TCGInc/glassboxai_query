@@ -52,7 +52,7 @@ And one more: **the same agent behaves the same way in two different runtimes.**
 | **System prompt** | Sets a professional analyst's posture and tells the model to flag ambiguity and unknowns. |
 | **Database skill** | A plain-language guide to the tables, how they connect, and what the data does *not* cover. |
 | **Terminology skill** | Maps regulatory vocabulary (for example, recall classes and inspection outcomes) to the actual fields and codes. |
-| **`run_query`** | Runs a single `SELECT` and returns up to 50 rows. The agent uses it both to explore the schema and to answer questions. |
+| **`run_query`** | Runs a single `SELECT` and returns up to 50 rows. The agent uses it both to explore the schema and to answer questions. It also saves the full result as a CSV: ask the agent for a download link (in LibreChat, the link downloads through LibreChat; in Jupyter, the file is in `exports/`). |
 | **`create_plan` / `complete_step`** | Let the agent write a short plan and work through it step by step, so multi-step questions don't go off the rails. |
 
 ### Guardrails
