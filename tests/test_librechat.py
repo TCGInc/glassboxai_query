@@ -8,6 +8,7 @@ unreachable (start the stack with ./start.sh).
 import asyncio
 import inspect
 import os
+import re
 import urllib.request
 from pathlib import Path
 
@@ -128,6 +129,38 @@ def test_branding_files_are_where_apply_sh_copies_them():
     assert config.model_spec("some-model")["iconURL"] == config.SPEC_ICON_URL
 
 
+RGB_TRIPLET = re.compile(r"^(\d{1,3}) (\d{1,3}) (\d{1,3})$")
+
+
+@pytest.mark.parametrize("palette", ["APP_COLORS", "CHAT_COLORS"])
+def test_theme_colors_are_valid_tokens(palette):
+    # LibreChat drops a whole theme over one bad value, with only a line in its log.
+    for token, value in getattr(config, palette).items():
+        assert re.fullmatch(r"rgb-[a-z0-9-]+", token), token
+        match = RGB_TRIPLET.fullmatch(value)
+        assert match and all(int(c) <= 255 for c in match.groups()), (token, value)
+
+
+def test_theme_is_the_app_palette_in_both_modes():
+    theme = config.build_config("some-model")["interface"]["theme"]
+    assert theme["version"] == 1 and theme["name"]
+    assert set(theme["modes"]) == {"light", "dark"}
+    for mode in theme["modes"].values():
+        assert mode == {"colors": config.APP_COLORS}
+
+
+def test_theme_css_paints_the_chat_area_with_chat_colors():
+    # branding/theme.css repaints the chat area; its variables must be CHAT_COLORS, exactly.
+    css = (BRANDING_DIR / "theme.css").read_text()
+    block = re.search(
+        r"main:has\(#prompt-textarea\) \{\n(.*?)\n  background-color", css, re.DOTALL
+    )
+    assert block, "theme.css lost its chat-area block"
+    assert block.group(1) == config.chat_area_css(), (
+        "paste the output of agent.librechat_config.chat_area_css() into branding/theme.css"
+    )
+
+
 # --- live -------------------------------------------------------------------
 
 
@@ -162,6 +195,17 @@ def test_live_config_is_the_generated_one(librechat):
     assert served["preset"]["model"] == os.environ["LLM_MODEL_ID"]
     assert served["conversation_starters"] == config.CONVERSATION_STARTERS
     assert "promptPrefix" not in served["preset"]
+    assert startup["interface"]["landingFooter"] is True
+    assert startup["interface"]["messageAuthor"] == "always"
+
+
+def test_live_theme_is_served(librechat):
+    # LibreChat leaves out a theme it rejects (and logs "Ignoring interface.theme"), and drops
+    # color names it doesn't know, so the served theme equal to ours means all of it applies.
+    startup = librechat.request("GET", "/api/config")
+    assert startup["interface"].get("theme") == config.theme(), (
+        "LibreChat dropped some or all of interface.theme: check its log"
+    )
 
 
 def test_live_tools_are_the_three_agent_tools(librechat):

@@ -92,7 +92,7 @@ services:
   librechat:
     # The official image, unmodified. The agent is configuration: librechat/librechat.yaml,
     # written from agent/ by agent/librechat_config.py (start.sh runs it).
-    image: registry.librechat.ai/librechat-ai/librechat:v0.8.8
+    image: registry.librechat.ai/librechat-ai/librechat:v0.8.9
     # Copies the agency logo and color theme from ./branding into the client, then runs the
     # image's own command (npm run backend). See developer.md.
     command: ["sh", "/opt/glassbox/branding/apply.sh"]

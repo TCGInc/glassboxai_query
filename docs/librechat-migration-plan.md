@@ -3,6 +3,7 @@
 **Status:** Implemented and on `main` (commits `53c2e67` and `e0dc920`). This plan is kept as the design record: the body below is as agreed before the work. What changed during and after the implementation is in [Changes since this plan](#changes-since-this-plan) at the end.
 **Rollback point:** tag `Open_WebUI_First_Demo` (commit `b070d56`), the working Open WebUI demo.
 **Background:** [librechat-feasibility.md](librechat-feasibility.md)
+**LibreChat version:** `v0.8.8` when this plan was written. The demo has since moved to `v0.8.9` (November 30, 2026), with the colors in `interface.theme`; see [librechat-0.8.9-upgrade-plan.md](librechat-0.8.9-upgrade-plan.md). The original line follows.
 **LibreChat version:** `v0.8.8`, the current stable release. Image: `registry.librechat.ai/librechat-ai/librechat:v0.8.8`. Everything below was checked against the `v0.8.8` source.
 
 ---
